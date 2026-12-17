@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Connect to Canvas · Incomplete Calculator{% endblock %}
+{% block body %}
+<main class="narrow">
+  <h2>Connect to Canvas</h2>
+  {% if error %}<p class="tag bad" role="alert">{{ error }}</p>{% endif %}
+  {% if not connected %}
+    <form method="post" class="box">
+      <p>In Canvas, go to <strong>Account → Settings → New Access Token</strong>, then paste the token here. If there's no
+        such button, your school may not allow tokens. <a href="{{ url_for('csv_start') }}">Use a CSV</a> instead.</p>
+      <p><label for="address">Your school's Canvas address</label>
+        <input type="text" id="address" name="address" value="{{ address }}" placeholder="yourschool.instructure.com" required></p>
+      <p><label for="token">Access token</label>
+        <input type="password" id="token" name="token" autocomplete="off" required></p>
+      <p><label class="toggle"><input type="checkbox" class="switch" name="remember" value="1"> Remember the token on this computer</label></p>
+      <p class="muted">A token opens your Canvas account like a password does, so never share it. Unless you turn on
+        Remember, it's forgotten when you close the program.</p>
+      <button class="primary" name="action" value="connect">Connect</button>
+      <a class="button" href="{{ url_for('home') }}">Back</a>
+    </form>
+  {% else %}
+    <form method="get" class="box">
+      <div class="row">
+        <label class="name" for="course">Class</label>
+        <select id="course" name="course" onchange="this.form.submit()">
+          <option value="">Pick a class</option>
+          {% for title, list in (("Current classes", current), ("Finished classes", finished)) if list %}
+            <optgroup label="{{ title }}">
+              {% for c in list %}
+                <option value="{{ c.id }}" {{ "selected" if course and c.id == course.id }}>{{ c.name }}{% if c.term and c.term.name != "Default Term" %} · {{ c.term.name }}{% endif %}</option>
+              {% endfor %}
+            </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+    {% if students %}
+      <form method="post" action="{{ url_for('canvas_start') }}"
+            onsubmit="const b = this.querySelector('button'); b.disabled = true; b.textContent = 'Reading the grade book…';">
+        <input type="hidden" name="course" value="{{ course.id }}">
+        <div class="box">
+          {% if periods %}
+            <div class="row"><label class="name" for="period">Semester</label>
+              <select id="period" name="period" required>
+                {% for p in periods %}<option value="{{ p.id }}" {{ "selected" if p.id|string == picked_period }}>{{ p.title }}</option>{% endfor %}
+              </select></div>
+          {% endif %}
+          <div class="row"><label class="name" for="student">Student</label>
+            <select id="student" name="student" required>
+              <option value="">Pick a student</option>
+              {% for s in students %}<option value="{{ s.id }}">{{ s.sortable_name }}{% if s.left %} (no longer in the class){% endif %}</option>{% endfor %}
+            </select></div>
+        </div>
+        <button class="primary">Show the grade book</button>
+      </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('canvas_start') }}" style="margin-top: 20px">
+      <span class="muted">Connected to {{ connected }}.{% if not remembered %} The token is forgotten when you close the program.{% endif %}</span>
+      <button name="action" value="forget">Forget the token</button>
+    </form>
+  {% endif %}
+</main>
+{% endblock %}

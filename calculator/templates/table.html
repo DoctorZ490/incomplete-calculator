@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% macro pct(n) %}{{ "%.2f%%" | format(n) if n is not none else "–" }}{% endmacro %}
+{% block title %}{{ record.user_name }} · Incomplete grade{% endblock %}
+{% block head %}
+<style>
+  main { max-width: 960px; margin: 28px auto 90px; padding: 0 16px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); table-layout: fixed; }
+  th, td { text-align: left; padding: 5px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  th { font-size: 13px; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; width: 100px; }
+  th.due { width: 120px; } th.state { width: 210px; }
+  input.score { width: 76px; text-align: right; }
+  input.wrong { border-color: var(--bad); background: var(--bad-bg); }
+  tr.changed td { background: var(--over-bg); }
+  h3 { margin: 24px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  h3 .spacer { flex: 1; }
+  .box { border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+  .box.warn { background: var(--warn-bg); color: var(--warn); }
+  .box.bad { background: var(--bad-bg); color: var(--bad); }
+  .top { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center;
+         padding: 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .top .big { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .top .spacer { flex: 1; }
+  .filled .not-filled, body:not(.filled) .is-filled { display: none; }
+  .bottom { display: flex; gap: 12px; margin-top: 20px; }
+  @media (max-width: 800px) {  /* a narrow window: let the names have the room */
+    table { table-layout: auto; }
+    th.due, th.state, td.num, th.num { width: auto; }
+    th, td { padding: 5px 8px; }
+    input.score { width: 60px; }
+  }
+</style>
+{% endblock %}
+{% block body %}
+<main>
+  <h2>{{ record.user_name }} <span class="muted" style="font-weight: normal">· {{ record.course_name }}{% if record.period %} · {{ record.period }}{% endif %}</span></h2>
+  <p>Type a score for the work tied to the Incomplete. An empty box keeps Canvas's score.
+    {{ "The CSV" if record.source == "csv" else "Canvas" }} was read {{ record.created | clock }}, and nothing here goes back to Canvas.</p>
+
+  <form id="table" onsubmit="return false">
+    <input type="hidden" name="fill_missing" value="{{ '1' if record.fill_missing else '0' }}">
+    <div class="top">
+      <div><div class="muted">Canvas grade</div>
+        <div class="big">{{ pct(record.canvas.override if record.canvas.override is not none else record.canvas.current) }}</div>
+        <div class="muted">{% if record.canvas.override is not none %}typed over {{ pct(record.canvas.current) }} in the gradebook{% else %}{{ pct(record.canvas.with_zeros) }} counting blanks as 0{% endif %}</div></div>
+      <div><div class="muted">Recalculated grade</div>
+        <div class="big" id="total" aria-live="polite">{{ pct(result.total) }}</div>
+        <div class="muted" id="saved">Saved</div></div>
+      <span class="spacer"></span>
+      {% if missing %}
+        <button type="button" id="fill"><span class="not-filled">Fill {{ "blanks" if record.source == "csv" else "missing" }} with 0 ({{ missing }})</span><span class="is-filled">Undo: leave {{ "them" if record.source == "csv" else "missing" }} blank</span></button>
+      {% endif %}
+    </div>
+
+    <div class="box bad" id="problem" role="alert" hidden></div>
+    {% if record.mismatch %}
+      <div class="box warn">{% if record.mismatch.exported is none %}The CSV has no total for this student, so this page can't check itself against Canvas.
+        {% else %}Before any changes, these scores work out to {{ pct(record.mismatch.worked_out) }}, but the CSV says {{ pct(record.mismatch.exported) }}.
+        Compare the scores below with Canvas before you use this grade.{% endif %}</div>
+    {% endif %}
+    {% if record.unknown %}
+      <div class="box warn">Left out, because the groups page didn't list them: {{ record.unknown | join(", ") }}.</div>
+    {% endif %}
+    {% if record.source == "csv" and missing %}
+      <div class="box warn">In a CSV, work that's turned in but not graded is blank, the same as missing work.
+        Check the blanks in Canvas first. If any are turned in, skip the Fill button and type a 0 only for the missing ones.</div>
+    {% endif %}
+    {% if record.canvas.left %}
+      <div class="box warn">This student is no longer in the class. Canvas can stop updating a grade when a student leaves,
+        so its grade may not match the scores below.</div>
+    {% endif %}
+    {% if record.groups | selectattr("drops") | list %}
+      <div class="box warn">Canvas drops some scores in {{ record.groups | selectattr("drops") | map(attribute="name") | join(", ") }}.
+        This page doesn't, so the two grades can differ.</div>
+    {% endif %}
+    <div class="box warn" id="left-out" {{ "hidden" if not result.left_out }}>Nothing counts yet in <strong>{{ result.left_out | join(", ") }}</strong>,
+      so the other groups are scaled up to 100%, the way Canvas does it. Type a 0 there to count it as a zero.</div>
+
+    {% for g in record.groups %}
+      {% set rows = rows_in(record, g) %}
+      {% set r = result.groups[loop.index0] %}
+      <h3>{{ g.name }} <span class="muted" style="font-weight: normal">· {{ "%g" | format(g.weight) }}% of the grade</span>
+        <span class="spacer"></span><span id="group_{{ g.id }}">{{ pct(r.percent) }}</span></h3>
+      {% if takes_percent(record, g) %}
+        <p><label>No assignments worth points here{% if record.period %} in {{ record.period }}{% endif %}. Percent to use:
+          <input class="score" type="text" inputmode="decimal" name="percent_{{ g.id }}"
+            value="{{ '%g' | format(g.percent) if g.percent is not none else '' }}"> %</label></p>
+      {% endif %}
+      {% if rows %}
+        <table>
+          <tr><th>Assignment</th><th class="due">Due</th><th class="state">In Canvas</th>
+            <th class="num">Override</th><th class="num">Out of</th></tr>
+          {% for a in rows %}
+            <tr class="{{ 'changed' if a.override is not none }}">
+              <td>{{ a.name }}</td>
+              <td>{{ a.due or "No due date" }}</td>
+              <td>
+                {% if a.state == "graded" %}{{ "%g" | format(a.canvas_score) }}
+                {% elif a.state == "excused" %}<span class="muted">Excused, not counted</span>
+                {% elif a.state == "turned_in" %}<span class="tag warn">{{ "Not a number in the CSV" if record.source == "csv" else "Turned in, not graded" }}</span>
+                {% elif a.state == "not_due" %}<span class="muted">Not due yet</span>
+                {% else %}<span class="tag bad">{{ "Blank" if record.source == "csv" else "Missing" }}</span> <span class="muted is-filled">counts as 0</span>{% endif %}
+              </td>
+              <td class="num"><input class="score" type="text" inputmode="decimal" name="score_{{ a.assignment_id }}"
+                aria-label="Override for {{ a.name }}" value="{{ '%g' | format(a.override) if a.override is not none else '' }}"></td>
+              <td class="num">{{ "%g" | format(a.points) }}</td>
+            </tr>
+          {% endfor %}
+        </table>
+      {% endif %}
+    {% else %}
+      <p class="muted">No assignments count for this student in this semester.</p>
+    {% endfor %}
+  </form>
+
+  <form method="post" class="bottom" onsubmit="return confirm('Delete this saved calculation? This can\'t be undone. Canvas isn\'t affected.')">
+    <a class="button" href="{{ url_for('home') }}">Back</a>
+    <button class="reject" name="action" value="delete">Delete this calculation</button>
+  </form>
+</main>
+<script>
+  (function () {
+    const form = document.getElementById("table"), fill = document.getElementById("fill");
+    const saved = document.getElementById("saved"), problem = document.getElementById("problem");
+    const leftOut = document.getElementById("left-out");
+    const pct = n => n === null ? "–" : n.toFixed(2) + "%";
+    let line = Promise.resolve(), waiting = 0, timer = null;
+
+    function showFill() { document.body.classList.toggle("filled", form.fill_missing.value === "1"); }
+
+    // All the math happens in the app (weighted_grade.py); this only shows the answer. Saves run one at a time, in order.
+    function send() {
+      clearTimeout(timer);
+      timer = null;
+      const data = new FormData(form);
+      data.set("action", "save");
+      waiting++;
+      saved.textContent = "Saving…";
+      line = line.then(async function () {
+        let answer, failed = "Couldn't save. Is Incomplete Calculator still open?";
+        try {
+          const r = await fetch(location.href, { method: "POST", body: data });
+          if (r.ok) answer = await r.json();
+        } catch (e) {}
+        waiting--;
+        if (waiting) return;  // a newer change is on its way
+        const wrong = answer ? answer.wrong : [];
+        form.querySelectorAll("input.score").forEach(i => i.classList.toggle("wrong", wrong.includes(i.name)));
+        if (wrong.length) failed = "Check the red box" + (wrong.length > 1 ? "es" : "") + ": type a number from 0 up to twice the points, or clear it.";
+        problem.hidden = Boolean(answer) && !wrong.length;
+        if (!problem.hidden) { problem.textContent = failed; saved.textContent = "Not saved"; return; }
+        document.getElementById("total").textContent = pct(answer.total);
+        answer.groups.forEach(g => { document.getElementById("group_" + g.id).textContent = pct(g.percent); });
+        leftOut.hidden = !answer.left_out.length;
+        leftOut.querySelector("strong").textContent = answer.left_out.join(", ");
+        saved.textContent = "Saved";
+      });
+    }
+
+    form.addEventListener("input", function (e) {
+      const row = e.target.closest("tr");
+      if (row) row.classList.toggle("changed", e.target.value.trim() !== "");
+      saved.textContent = "Saving…";
+      clearTimeout(timer);
+      timer = setTimeout(send, 400);
+    });
+    if (fill) fill.onclick = function () {
+      form.fill_missing.value = form.fill_missing.value === "1" ? "0" : "1";
+      showFill();
+      send();
+    };
+    window.addEventListener("beforeunload", function (e) { if (timer || waiting) e.preventDefault(); });
+    showFill();
+  })();
+</script>
+{% endblock %}

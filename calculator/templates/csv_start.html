@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Use a CSV · Incomplete Calculator{% endblock %}
+{% block body %}
+<main class="narrow">
+  <h2>Use a gradebook CSV</h2>
+  {% if error %}<p class="tag bad" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" enctype="multipart/form-data">
+    <div class="box">
+      <h3>1. Get the gradebook CSV</h3>
+      <p>In Canvas, open the class's <strong>Grades</strong>. Click <strong>Apply Filters</strong>, then
+        <strong>Grading Periods</strong>, and pick the one semester you want. Then click <strong>Export</strong> and
+        <strong>Export Current Gradebook View</strong>. (Export Entire Gradebook ignores the semester.) Pick the file it saves:</p>
+      <input type="file" name="gradebook" accept=".csv,text/csv" aria-label="Gradebook CSV" required>
+    </div>
+    <div class="box">
+      <h3>2. Get the groups and weights</h3>
+      <p><label for="address">Copy the web address of that Grades page and paste it here:</label></p>
+      <input type="text" id="address" placeholder="https://yourschool.instructure.com/courses/12345/gradebook" autocomplete="off">
+      <p id="bad-address" class="muted" hidden>That address needs to have /courses/ and a number in it.</p>
+      <p id="link" hidden><a class="button" target="_blank" rel="noopener noreferrer">Open the groups page</a>
+        <span class="muted">A page full of code is what you want. If it asks, sign in to Canvas first.</span></p>
+      <p><label for="groups">On the page that opens, press Ctrl+A, then Ctrl+C, and paste it all here:</label></p>
+      <textarea id="groups" name="groups" rows="5" spellcheck="false" required>{{ groups_text }}</textarea>
+      <p class="muted">The text has your groups, weights, and assignments, and no student names. Paste it only here.</p>
+    </div>
+    <button class="primary">Continue</button>
+    <a class="button" href="{{ url_for('home') }}">Back</a>
+  </form>
+</main>
+<script>
+  document.getElementById("address").addEventListener("input", function () {
+    const found = this.value.match(/^\s*(?:https?:\/\/)?([a-z0-9.-]+)\/courses\/(\d+)/i);
+    const link = document.getElementById("link");
+    link.hidden = !found;
+    document.getElementById("bad-address").hidden = Boolean(found) || !this.value.trim();
+    if (found) link.querySelector("a").href = "https://" + found[1] + "/api/v1/courses/" + found[2] +
+      "/assignment_groups?include[]=assignments&per_page=100";
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="narrow">
+  <h2>Incomplete Calculator</h2>
+  <p>Works out what a student's semester grade becomes once their missing work has a score.
+    It never changes anything in Canvas.</p>
+  <div class="box">
+    <div class="row"><div class="name"><strong>Use a gradebook CSV</strong>
+      <div class="muted">No token needed. You export the gradebook and copy one page from Canvas.</div></div>
+      <a class="button" href="{{ url_for('csv_start') }}">Use a CSV</a></div>
+    <div class="row"><div class="name"><strong>Connect to Canvas</strong>
+      <div class="muted">Quicker each time, but needs a Canvas access token, which some schools don't allow.</div></div>
+      <a class="button" href="{{ url_for('canvas_start') }}">Connect</a></div>
+  </div>
+  {% if saved %}
+    <h3>Saved calculations</h3>
+    <div class="box">
+      {% for id, r, total in saved %}
+        <div class="row">
+          <a class="name" href="{{ url_for('table', record_id=id) }}">{{ r.user_name }}</a>
+          <span class="muted">{{ r.course_name }}{% if r.period %} · {{ r.period }}{% endif %} · changed {{ r.updated | clock }}</span>
+          <strong>{{ "%.2f%%" | format(total) if total is not none else "No grade" }}</strong>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Pick a student · Incomplete Calculator{% endblock %}
+{% block body %}
+<main class="narrow">
+  <h2>{{ name }}{% if semester %} <span class="muted" style="font-weight: normal">· {{ semester }}</span>{% endif %}</h2>
+  {% if error %}<p class="tag bad" role="alert">{{ error }}</p>{% endif %}
+  {% if not semester %}
+    <div class="note warn">This CSV doesn't name a semester, so the grade will cover everything in it.
+      For one semester, go back and export it again with the gradebook filtered to that semester.</div>
+  {% endif %}
+  <form method="post">
+    <div class="box"><div class="row">
+      <label class="name" for="student">Student</label>
+      <select id="student" name="student" required>
+        {% if students | length > 1 %}<option value="">Pick a student</option>{% endif %}
+        {% for s in students %}<option value="{{ s.id }}">{{ s.sortable_name }}</option>{% endfor %}
+      </select>
+    </div></div>
+    <button class="primary">Show the grade book</button>
+    <a class="button" href="{{ url_for('csv_start') }}">Back</a>
+  </form>
+</main>
+{% endblock %}
